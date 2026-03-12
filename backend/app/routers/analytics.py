@@ -67,7 +67,31 @@ async def get_timeline(
       [{"date": "2026-02-28", "submissions": 45}, ...]
     - Order by date ascending
     """
-    raise NotImplementedError
+    lab_result = await session.execute(
+        select(Item).where(Item.title.ilike(f"%{lab.replace('-', ' ')}%"), Item.type == "lab")
+    )
+    current_lab = lab_result.scalar_one_or_none()
+    if not current_lab:
+        return []
+
+    tasks_result = await session.execute(select(Item.id).where(Item.parent_id == current_lab.id))
+    lab_task_ids = [task_id[0] for task_id in tasks_result.all()]
+
+    date_count_result = await session.execute(
+        select(func.date(Interaction.created_at), func.count())
+        .where(Interaction.item_id.in_(lab_task_ids))
+        .group_by(func.date(Interaction.created_at))
+        .order_by(func.date(Interaction.created_at))
+    )
+
+    daily_submissions = []
+    for row in date_count_result.all():
+        daily_submissions.append({
+            "date": str(row[0]),
+            "submissions": row[1]
+        })
+
+    return daily_submissions
 
 
 @router.get("/groups")
